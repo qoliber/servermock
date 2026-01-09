@@ -1,0 +1,57 @@
+{
+    "name": "qoliber/servermock",
+    "description": "Embedded HTTP mock server for PHP integration tests",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["testing", "mock", "http", "wiremock", "integration-testing", "api-testing"],
+    "authors": [
+        {
+            "name": "Qoliber",
+            "homepage": "https://qoliber.com"
+        }
+    ],
+    "require": {
+        "php": "^8.1",
+        "guzzlehttp/guzzle": "^7.0",
+        "psr/http-message": "^1.0 || ^2.0",
+        "react/http": "^1.9",
+        "react/socket": "^1.15"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^10.0 || ^11.0",
+        "squizlabs/php_codesniffer": "^4.0"
+    },
+    "suggest": {
+        "symfony/yaml": "Required for YAML configuration files",
+        "yosymfony/toml": "Required for TOML configuration files"
+    },
+    "autoload": {
+        "psr-4": {
+            "Qoliber\\ServerMock\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Qoliber\\ServerMock\\Tests\\": "tests/"
+        }
+    },
+    "bin": [
+        "bin/servermock"
+    ],
+    "scripts": {
+        "test": "phpunit",
+        "phpstan": "phpstan analyse",
+        "cs": "phpcs",
+        "cs-fix": "phpcbf",
+        "check": [
+            "@phpstan",
+            "@cs",
+            "@test"
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable"
+}

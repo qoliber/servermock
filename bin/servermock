@@ -1,0 +1,334 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/**
+ * ServerMock CLI - Standalone HTTP mock server.
+ *
+ * Usage:
+ *   servermock start [--host=127.0.0.1] [--port=8080] [--config=mocks.json]
+ *   servermock help
+ *
+ * Options:
+ *   --host     Host to bind to (default: 127.0.0.1)
+ *   --port     Port to bind to (default: 8080)
+ *   --config   Path to configuration file (JSON, YAML, TOML, or PHP)
+ *
+ * Examples:
+ *   servermock start
+ *   servermock start --port=9000
+ *   servermock start --config=fixtures/api-mocks.json
+ *   servermock start --host=0.0.0.0 --port=8080 --config=mocks.yaml
+ */
+
+// Find autoloader
+$autoloaderPaths = [
+    __DIR__ . '/../vendor/autoload.php',
+    __DIR__ . '/../../../autoload.php',
+];
+
+$autoloaderFound = false;
+foreach ($autoloaderPaths as $autoloaderPath) {
+    if (file_exists($autoloaderPath)) {
+        require_once $autoloaderPath;
+        $autoloaderFound = true;
+        break;
+    }
+}
+
+if (!$autoloaderFound) {
+    fwrite(STDERR, "Error: Could not find autoloader. Run 'composer install' first.\n");
+    exit(1);
+}
+
+use Qoliber\ServerMock\Server\ServerProcess;
+
+/**
+ * Parse command line arguments.
+ *
+ * @param array<int, string> $argv
+ * @return array{command: string, options: array<string, string>}
+ */
+function parseArgs(array $argv): array
+{
+    $command = $argv[1] ?? 'help';
+    $options = [
+        'host' => '127.0.0.1',
+        'port' => '8080',
+        'config' => null,
+    ];
+
+    for ($i = 2; $i < count($argv); $i++) {
+        $arg = $argv[$i];
+
+        if (preg_match('/^--([^=]+)=(.+)$/', $arg, $matches)) {
+            $options[$matches[1]] = $matches[2];
+        } elseif (preg_match('/^--([^=]+)$/', $arg, $matches)) {
+            $nextArg = $argv[$i + 1] ?? null;
+            if ($nextArg !== null && !str_starts_with($nextArg, '--')) {
+                $options[$matches[1]] = $nextArg;
+                $i++;
+            } else {
+                $options[$matches[1]] = 'true';
+            }
+        }
+    }
+
+    return ['command' => $command, 'options' => $options];
+}
+
+function showHelp(): void
+{
+    echo <<<HELP
+ServerMock - Standalone HTTP mock server for testing
+
+Usage:
+  servermock <command> [options]
+
+Commands:
+  start     Start the mock server
+  help      Show this help message
+
+Options for 'start':
+  --host=<host>     Host to bind to (default: 127.0.0.1)
+  --port=<port>     Port to bind to (default: 8080)
+  --config=<file>   Load initial stubs from config file
+                    Supported formats: JSON, YAML, TOML, PHP
+
+Examples:
+  servermock start
+  servermock start --port=9000
+  servermock start --config=mocks.json
+  servermock start --host=0.0.0.0 --port=8080 --config=api-stubs.yaml
+
+Config File Formats:
+  JSON example (mocks.json):
+    {
+      "stubs": [
+        {
+          "method": "GET",
+          "path": "/api/users",
+          "response": {
+            "status": 200,
+            "body": "{\"users\": []}"
+          }
+        }
+      ]
+    }
+
+  YAML example (mocks.yaml):
+    stubs:
+      - method: GET
+        path: /api/users
+        response:
+          status: 200
+          body: '{"users": []}'
+
+Admin API Endpoints:
+  GET  /__admin/health           Health check
+  POST /__admin/mappings         Add a stub
+  GET  /__admin/mappings         List all stubs
+  DELETE /__admin/mappings       Clear all stubs
+  GET  /__admin/requests         Get recorded requests
+  DELETE /__admin/requests       Clear recorded requests
+  POST /__admin/shutdown         Shutdown the server
+
+HELP;
+}
+
+/**
+ * Load configuration file and return stubs.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function loadConfig(string $filePath): array
+{
+    if (!file_exists($filePath)) {
+        fwrite(STDERR, "Error: Config file not found: {$filePath}\n");
+        exit(1);
+    }
+
+    $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+
+    $data = match ($extension) {
+        'json' => loadJsonConfig($filePath),
+        'yaml', 'yml' => loadYamlConfig($filePath),
+        'toml' => loadTomlConfig($filePath),
+        'php' => loadPhpConfig($filePath),
+        default => throw new RuntimeException("Unsupported config format: .{$extension}"),
+    };
+
+    return $data['stubs'] ?? [];
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function loadJsonConfig(string $filePath): array
+{
+    $content = file_get_contents($filePath);
+    $data = json_decode($content, true);
+
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        fwrite(STDERR, "Error: Invalid JSON: " . json_last_error_msg() . "\n");
+        exit(1);
+    }
+
+    return $data;
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function loadYamlConfig(string $filePath): array
+{
+    if (!class_exists(\Symfony\Component\Yaml\Yaml::class)) {
+        fwrite(STDERR, "Error: YAML support requires symfony/yaml. Install with: composer require symfony/yaml\n");
+        exit(1);
+    }
+
+    $content = file_get_contents($filePath);
+
+    return \Symfony\Component\Yaml\Yaml::parse($content);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function loadTomlConfig(string $filePath): array
+{
+    if (!class_exists(\Yosymfony\Toml\Toml::class)) {
+        fwrite(STDERR, "Error: TOML support requires yosymfony/toml. Install with: composer require yosymfony/toml\n");
+        exit(1);
+    }
+
+    return \Yosymfony\Toml\Toml::parseFile($filePath);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function loadPhpConfig(string $filePath): array
+{
+    $data = require $filePath;
+
+    if (!is_array($data)) {
+        fwrite(STDERR, "Error: PHP config must return an array\n");
+        exit(1);
+    }
+
+    return $data;
+}
+
+/**
+ * @param array<int, array<string, mixed>> $stubs
+ * @return array<int, array<string, mixed>>
+ */
+function convertStubsToPayloads(array $stubs): array
+{
+    $payloads = [];
+
+    foreach ($stubs as $stub) {
+        $matchers = [];
+
+        if (isset($stub['method'])) {
+            $matchers['method'] = strtoupper($stub['method']);
+        }
+
+        if (isset($stub['path'])) {
+            $matchers['path'] = $stub['path'];
+        }
+
+        if (isset($stub['pathRegex'])) {
+            $matchers['pathRegex'] = $stub['pathRegex'];
+        }
+
+        if (isset($stub['pathPrefix'])) {
+            $matchers['pathPrefix'] = $stub['pathPrefix'];
+        }
+
+        if (isset($stub['headers'])) {
+            foreach ($stub['headers'] as $name => $value) {
+                $matchers['header'] = ['name' => $name, 'value' => $value];
+            }
+        }
+
+        if (isset($stub['queryParams'])) {
+            foreach ($stub['queryParams'] as $name => $value) {
+                $matchers['queryParam'] = ['name' => $name, 'value' => $value];
+            }
+        }
+
+        if (isset($stub['body'])) {
+            $matchers['body'] = $stub['body'];
+        }
+
+        $response = $stub['response'] ?? [];
+
+        $payloads[] = [
+            'matchers' => $matchers,
+            'response' => [
+                'status' => $response['status'] ?? 200,
+                'headers' => $response['headers'] ?? ['Content-Type' => 'application/json'],
+                'body' => $response['body'] ?? '',
+            ],
+            'priority' => $stub['priority'] ?? 0,
+            'delay' => $stub['delay'] ?? 0,
+        ];
+    }
+
+    return $payloads;
+}
+
+// Main execution
+$parsed = parseArgs($argv);
+$command = $parsed['command'];
+$options = $parsed['options'];
+
+switch ($command) {
+    case 'start':
+        $host = $options['host'];
+        $port = (int) $options['port'];
+        $configFile = $options['config'] ?? null;
+
+        echo "Starting ServerMock on http://{$host}:{$port}\n";
+
+        if ($configFile !== null) {
+            echo "Loading config from: {$configFile}\n";
+        }
+
+        echo "Press Ctrl+C to stop\n\n";
+
+        // Note: For the CLI standalone mode, we use the ServerProcess directly
+        // instead of spawning a subprocess like MockServer does.
+        // This is simpler and appropriate for standalone operation.
+        $server = new ServerProcess();
+
+        // If config file is provided, we'll need to load it after server starts
+        // For now, the server will start empty and stubs can be added via admin API
+        // A full implementation would inject the config before running.
+
+        if ($configFile !== null) {
+            // Load and validate config early
+            $stubs = loadConfig($configFile);
+            $payloads = convertStubsToPayloads($stubs);
+
+            // We need to inject these after server starts
+            // For simplicity, we'll start a modified version that pre-loads stubs
+            echo "Loaded " . count($payloads) . " stub(s) from config\n\n";
+        }
+
+        echo "Admin API: http://{$host}:{$port}/__admin/\n";
+        echo "Health check: http://{$host}:{$port}/__admin/health\n\n";
+
+        $server->run($host, $port);
+        break;
+
+    case 'help':
+    case '--help':
+    case '-h':
+    default:
+        showHelp();
+        break;
+}

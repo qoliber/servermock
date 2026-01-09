@@ -1,0 +1,14 @@
+parameters:
+    level: 6
+    paths:
+        - src
+        - bin
+    excludePaths:
+        - src/Server/server-bootstrap.php
+    ignoreErrors:
+        # Optional dependencies
+        - '#Call to static method parse\(\) on an unknown class Symfony\\Component\\Yaml\\Yaml#'
+        - '#Call to static method parseFile\(\) on an unknown class Yosymfony\\Toml\\Toml#'
+        - '#Class Symfony\\Component\\Yaml\\Yaml not found#'
+        - '#Class Yosymfony\\Toml\\Toml not found#'
+    reportUnmatchedIgnoredErrors: false
