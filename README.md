@@ -2,8 +2,6 @@
 
 An embedded HTTP mock server for PHP integration tests. Inspired by Rust's `wiremock` crate and similar to WireMock, but runs entirely in PHP with no Docker or JVM required.
 
-Includes pre-built stubs for **Magento** (payment gateways, shipping APIs, Elasticsearch, GraphQL).
-
 ## Installation
 
 ```bash
@@ -536,80 +534,6 @@ $recordings = $server->getProxyRecordings();
 $server->disableProxy();
 ```
 
-## Magento Integration Stubs
-
-```php
-use Qoliber\ServerMock\Magento\MagentoStubs;
-
-$stubs = new MagentoStubs($server);
-```
-
-### Payment Gateways
-
-```php
-// Stripe
-$stubs->stripe()
-    ->chargeSuccess('ch_123', 2500, 'usd')
-    ->chargeFailed('card_declined', 'Your card was declined.');
-
-// PayPal
-$stubs->paypal()
-    ->oauthToken('access_token_123')
-    ->createOrder('ORDER-123')
-    ->captureOrder('ORDER-123', 'CAPTURE-456');
-
-// Braintree
-$stubs->braintree()
-    ->clientToken('client_token_123')
-    ->transactionSale('tx_123', '100.00');
-```
-
-### Shipping APIs
-
-```php
-// UPS
-$stubs->ups()
-    ->authToken('ups_token')
-    ->rateResponse([
-        ['service' => 'Ground', 'price' => '12.50', 'currency' => 'USD'],
-    ]);
-
-// FedEx
-$stubs->fedex()
-    ->authToken('fedex_token')
-    ->rateResponse()
-    ->trackingResponse('794644790138', 'In Transit');
-```
-
-### Elasticsearch / OpenSearch
-
-```php
-$stubs->elasticsearch()
-    ->clusterHealth('green')
-    ->searchResponse([
-        ['id' => '1', 'source' => ['sku' => 'SKU001', 'name' => 'Product 1']],
-    ], 1)
-    ->emptySearchResponse()
-    ->bulkIndex(10, 0)  // 10 success, 0 errors
-    ->createIndex('catalog_product')
-    ->deleteIndex('old_index');
-```
-
-### Magento GraphQL
-
-```php
-$stubs->graphql()
-    ->products([
-        ['sku' => 'SKU001', 'name' => 'Product 1', 'price' => 29.99],
-    ])
-    ->cart('CART123', $items)
-    ->customerLogin('customer-token')
-    ->placeOrder('ORD-000001')
-    ->categories([
-        ['id' => 1, 'name' => 'Electronics'],
-    ]);
-```
-
 ## Why ServerMock?
 
 | Feature | Guzzle MockHandler | Docker + WireMock | ServerMock |
@@ -624,7 +548,6 @@ $stubs->graphql()
 | Stateful mocking | No | Yes | Yes |
 | Fault injection | No | Yes | Yes |
 | CLI standalone | No | Yes | Yes |
-| Magento stubs | No | No | Yes |
 
 ## Requirements
 
